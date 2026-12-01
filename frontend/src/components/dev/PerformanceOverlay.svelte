@@ -10,6 +10,7 @@
   import { onDestroy, onMount } from 'svelte'
   import DevPanel from './DevPanel.svelte'
   import { closeOverlay } from '../../stores/devoverlays'
+  import { isPeltonWebRuntime, measureBridgeRTT } from '../../lib/webtransport'
 
   // how many recent frame times the strip shows.
   const sampleCount = 60
@@ -18,8 +19,12 @@
   let fps = 0
   let worst = 0
   let longFrames = 0
+  let bridgeRTT: number | null = null
+  let bridgeP95: number | null = null
+  let bridgeSamples: number[] = []
   let raf = 0
   let last = 0
+  let bridgeTimer: ReturnType<typeof setInterval> | undefined
   // the display's own frame budget, learned from the fastest frame seen rather
   // than assumed to be 60Hz, so a 120Hz screen is not judged against 16.7ms.
   let budget = 16.7
@@ -27,9 +32,18 @@
   onMount(() => {
     last = performance.now()
     raf = requestAnimationFrame(tick)
+    if (isPeltonWebRuntime()) {
+      void sampleBridge()
+      bridgeTimer = setInterval(() => void sampleBridge(), 1000)
+    }
   })
 
   onDestroy(() => cancelAnimationFrame(raf))
+  onDestroy(() => {
+    if (bridgeTimer !== undefined) {
+      clearInterval(bridgeTimer)
+    }
+  })
 
   function tick(now: number): void {
     const delta = now - last
@@ -58,6 +72,21 @@
     frames = []
     longFrames = 0
     worst = 0
+    bridgeSamples = []
+    bridgeRTT = null
+    bridgeP95 = null
+  }
+
+  async function sampleBridge(): Promise<void> {
+    try {
+      bridgeRTT = await measureBridgeRTT()
+      bridgeSamples = [...bridgeSamples, bridgeRTT].slice(-30)
+      const sorted = [...bridgeSamples].sort((a, b) => a - b)
+      bridgeP95 = sorted[Math.ceil(sorted.length * 0.95) - 1]
+    } catch {
+      bridgeRTT = null
+      bridgeP95 = null
+    }
   }
 
   // the strip is scaled against twice the budget, so a frame that missed its
@@ -75,6 +104,12 @@
     <dd>{worst.toFixed(1)} ms</dd>
     <dt>missed</dt>
     <dd>{longFrames}</dd>
+    {#if isPeltonWebRuntime()}
+      <dt>bridge RTT</dt>
+      <dd>{bridgeRTT === null ? 'unavailable' : `${bridgeRTT.toFixed(1)} ms`}</dd>
+      <dt>bridge p95</dt>
+      <dd>{bridgeP95 === null ? '—' : `${bridgeP95.toFixed(1)} ms`}</dd>
+    {/if}
   </dl>
 
   <div class="strip" aria-hidden="true">

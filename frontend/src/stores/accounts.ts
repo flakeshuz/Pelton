@@ -28,15 +28,17 @@ export const sidebar = writable<AsyncState<SidebarData>>(idle())
 export async function loadSidebar(): Promise<void> {
   sidebar.update((s) => loading(s))
   try {
-    const accounts = await listAccounts()
+    const [accounts, views, pinned] = await Promise.all([
+      listAccounts(),
+      listUnifiedViews(),
+      listPinnedFolders(),
+    ])
     const foldersByAccount: Record<number, Folder[]> = {}
     await Promise.all(
       accounts.map(async (acc) => {
         foldersByAccount[acc.id] = await listFolders(acc.id)
       }),
     )
-    const views = await listUnifiedViews()
-    const pinned = await listPinnedFolders()
     sidebar.set(ready({ accounts, foldersByAccount, views, pinned }))
   } catch (err) {
     sidebar.set(failed(errorMessage(err)))

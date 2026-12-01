@@ -1,9 +1,12 @@
+//go:build !js || !wasm
+
 package desktop
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -164,12 +167,10 @@ func (a *App) OpenComposeWindow(session string) error {
 	if a.wapp == nil {
 		return nil
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
+	token, err := a.storeComposeHandoff(session)
+	if err != nil {
 		return err
 	}
-	token := hex.EncodeToString(raw)
-	a.composeHandoff.Store(token, session)
 
 	name := "compose-" + token
 	query := url.Values{}
@@ -208,6 +209,28 @@ func (a *App) OpenComposeWindow(session string) error {
 		a.composeHandoff.Delete(token)
 	})
 	return nil
+}
+
+// OpenComposeBrowserTab stores a compose session for the browser to open in a
+// separate tab, returning a one-use token for its URL.
+func (a *App) OpenComposeBrowserTab(session string) (string, error) {
+	if !a.webMode {
+		return "", errors.New("desktop: browser compose tabs are only available in web mode")
+	}
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	return a.storeComposeHandoff(session)
+}
+
+func (a *App) storeComposeHandoff(session string) (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw)
+	a.composeHandoff.Store(token, session)
+	return token, nil
 }
 
 // The send activity window: the outbox and the live activity log, in a window

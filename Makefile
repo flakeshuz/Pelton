@@ -1,6 +1,6 @@
 # Pelton - email client (Wails v3 + Svelte)
 
-.PHONY: build cli build-mac build-win build-linux build-nix dmg run nice-potatoes run-nightly app-dev dev bindings clean tidy deps licenses icon disclaimer sync-docs e2e e2e-manual e2e-app e2e-channel e2e-unported
+.PHONY: build cli build-mac build-win build-linux build-nix build-web build-python-win wasm web dmg run nice-potatoes run-nightly app-dev dev bindings clean tidy deps licenses icon disclaimer sync-docs e2e e2e-manual e2e-app e2e-channel e2e-unported
 
 # version string injected into the binary. it prefers the latest git tag (with a
 # short commit suffix on untagged commits) and falls back to "dev". it is wired
@@ -74,6 +74,32 @@ build-linux:
 build-nix:
 	cd frontend && pnpm run build
 	go build -tags "production gtk3 $(GO_TAGS)" -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o build/bin/pelton .
+
+# browser-compatible iCalendar parser, linked into the local browser app.
+wasm:
+	mkdir -p frontend/public/wasm
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o frontend/public/wasm/ical.wasm ./cmd/icalwasm
+	cp "$(shell go env GOROOT)/lib/wasm/wasm_exec.js" frontend/public/wasm/wasm_exec.js
+
+# build and run the browser client over a loopback-only local Go bridge.
+web: wasm
+	cd frontend && pnpm run build
+	go run -tags "gtk3 $(GO_TAGS)" . web
+
+# standalone browser-mode binary; run it with the `web` argument.
+build-web: wasm
+	cd frontend && pnpm run build
+	go build -tags "production gtk3 $(GO_TAGS)" -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o build/bin/pelton-web .
+
+# one-file Python launcher for Windows x64; the executable embeds the frontend
+# and WASM assets, then the launcher compresses and embeds that executable.
+# It uses npm to start the backend on port 8086.
+build-python-win: wasm
+	cd frontend && pnpm run build
+	mkdir -p build/bin
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags "production $(GO_TAGS)" -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o build/bin/pelton-web.exe .
+	python3 scripts/build_python_launcher.py --binary build/bin/pelton-web.exe --output build/bin/pelton.py
+	rm -f build/bin/pelton-web.exe
 
 # regenerate the typescript bindings in frontend/bindings from the bound go
 # methods. run after adding or changing a method on desktop.App.
@@ -173,6 +199,7 @@ licenses:
 clean:
 	go clean
 	rm -rf build/bin frontend/dist
+	rm -f frontend/public/wasm/ical.wasm frontend/public/wasm/wasm_exec.js
 
 # regenerate docs/contributing/{guidelines,code-of-conduct,dco}.md from the
 # canonical CONTRIBUTING.md, CODE_OF_CONDUCT.md and DCO.md at the repo root.

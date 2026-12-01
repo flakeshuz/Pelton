@@ -2,14 +2,11 @@ package storage
 
 import (
 	"context"
-	"database/sql/driver"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
-
-	"modernc.org/sqlite"
 )
 
 // MailKind classifies a message for the split inbox. It is a mask, since a
@@ -264,35 +261,22 @@ FROM messages WHERE ` + where + ` GROUP BY split`
 	return out, rows.Err()
 }
 
-// sqlText reads a function argument as text; NULL and numbers read as empty.
-func sqlText(v driver.Value) string {
-	switch s := v.(type) {
-	case string:
-		return s
-	case []byte:
-		return string(s)
-	}
-	return ""
-}
-
 // regexpCache holds compiled patterns for the REGEXP function, which sqlite
 // calls once per row.
 var regexpCache sync.Map
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("regexp", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-		pattern, value := sqlText(args[0]), sqlText(args[1])
-		cached, ok := regexpCache.Load(pattern)
-		if !ok {
-			re, err := regexp.Compile(pattern)
-			if err != nil {
-				return int64(0), nil
-			}
-			cached, _ = regexpCache.LoadOrStore(pattern, re)
+	registerRegexpFunction()
+}
+
+func regexpMatches(pattern, value string) bool {
+	cached, ok := regexpCache.Load(pattern)
+	if !ok {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return false
 		}
-		if cached.(*regexp.Regexp).MatchString(value) {
-			return int64(1), nil
-		}
-		return int64(0), nil
-	})
+		cached, _ = regexpCache.LoadOrStore(pattern, re)
+	}
+	return cached.(*regexp.Regexp).MatchString(value)
 }

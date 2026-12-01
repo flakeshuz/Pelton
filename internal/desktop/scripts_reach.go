@@ -87,28 +87,18 @@ type scriptDesktop struct {
 }
 
 func (d scriptDesktop) SetClipboard(_ context.Context, text string) error {
-	if d.app.wapp == nil || !d.app.wapp.Clipboard.SetText(text) {
-		return fmt.Errorf("pelton: the clipboard is not available")
-	}
-	return nil
+	return d.app.setSystemClipboard(text)
 }
 
 func (d scriptDesktop) Clipboard(context.Context) (string, error) {
-	if d.app.wapp == nil {
-		return "", fmt.Errorf("pelton: the clipboard is not available")
-	}
-	text, _ := d.app.wapp.Clipboard.Text()
-	return text, nil
+	return d.app.readSystemClipboard()
 }
 
 func (d scriptDesktop) OpenLink(_ context.Context, link string) error {
 	if err := system.CheckLink(link); err != nil {
 		return err
 	}
-	if d.app.wapp == nil {
-		return fmt.Errorf("pelton: no browser to open the link in")
-	}
-	return d.app.wapp.Browser.OpenURL(link)
+	return d.app.openExternalURL(link)
 }
 
 // scriptFolders reads the folder grants for the files module.

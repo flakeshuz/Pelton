@@ -9,8 +9,6 @@ import (
 
 	_ "golang.org/x/oauth2"
 
-	_ "modernc.org/sqlite"
-
 	_ "github.com/JohannesKaufmann/html-to-markdown/v2"
 	_ "github.com/yuin/goldmark"
 

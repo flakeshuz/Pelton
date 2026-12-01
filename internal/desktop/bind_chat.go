@@ -696,7 +696,7 @@ func (a *App) notifyChat(list []chat.Notification) {
 	a.chat.mu.Lock()
 	viewing := a.chat.viewing
 	a.chat.mu.Unlock()
-	focused := a.win != nil && a.runtimeReady.Load() && a.win.IsFocused()
+	focused := a.runtimeReady.Load() && a.windowIsFocused()
 	s := chatNotifyStringsFor(a.stringSetting(settingLanguage, "en"))
 	var pending []notification
 	for _, n := range list {

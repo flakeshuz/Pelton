@@ -1,3 +1,5 @@
+import './lib/webtransport'
+
 // bundled ui and mono fonts via @fontsource (no runtime cdn). weights cover the
 // regular/medium/semibold/bold the ui uses and the mono weights for mail bodies.
 import '@fontsource/familjen-grotesk/400.css'
@@ -47,21 +49,19 @@ const component = loadWindow(view)
 // The root component still asks as well. This runs earlier than any binding
 // call the app has made before, so if the backend is not reachable this early
 // on some platform, the later answer is what it always was rather than nothing.
-await isDemoMode()
-  .then(setDemoActive)
-  .catch(() => {})
+// These startup reads are independent. Fetch them together so the window only
+// waits for the slowest binding call before it can mount.
+const [demo, material, lockState] = await Promise.all([
+  isDemoMode().catch(() => false),
+  windowMaterialActive().catch(() => false),
+  getLockState().catch(() => null),
+])
+setDemoActive(demo)
 
 // a window created over a native material (Liquid Glass, Mica) shows it
 // through the chrome (style.css), so the class has to be on before the first
 // paint.
-await windowMaterialActive()
-  .then((on) => document.documentElement.classList.toggle('window-material', on))
-  .catch(() => {})
-
-// whether the app lock is engaged decides what this window may show at all,
-// so it is known before anything mounts. A failed read mounts as unlocked:
-// the backend refuses every mail call while locked whatever the page thinks.
-const lockState = await getLockState().catch(() => null)
+document.documentElement.classList.toggle('window-material', material)
 
 const app = mount(Root, {
   target,

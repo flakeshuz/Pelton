@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !js && !wasip1
 
 package desktop
 

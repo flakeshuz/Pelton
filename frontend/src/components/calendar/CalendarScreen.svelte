@@ -87,7 +87,8 @@
     type CellMenuAt,
     type MailDropAt,
   } from '../../stores/calendar'
-  import { createEventDraftFromMessage, getEvent, listAccounts, listOccurrences, mailEventSource, openICSFile, readICSFiles } from '../../lib/api'
+  import { createEventDraftFromMessage, getEvent, listAccounts, listOccurrences, mailEventSource, openICSFile, readICSBrowserFiles, readICSFiles } from '../../lib/api'
+  import { isPeltonWebRuntime } from '../../lib/webtransport'
   import { focusSpaceSearch, registerSpaceSearch } from '../../lib/spacesearch'
   import { searchOccurrences } from '../../lib/calendarsearch'
   import { onFilesDropped } from '../../lib/events'
@@ -1199,6 +1200,32 @@
     }
   }
 
+  function onBrowserDragOver(event: DragEvent): void {
+    if (isPeltonWebRuntime() && event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault()
+    }
+  }
+
+  function onBrowserDrop(event: DragEvent): void {
+    if (!isPeltonWebRuntime() || !event.dataTransfer) {
+      return
+    }
+    const files = Array.from(event.dataTransfer.files)
+    if (files.length === 0) {
+      return
+    }
+    event.preventDefault()
+    void importBrowserFiles(files)
+  }
+
+  async function importBrowserFiles(files: File[]): Promise<void> {
+    try {
+      startImport(await readICSBrowserFiles(files), 0)
+    } catch (err) {
+      toastError(errorMessage(err))
+    }
+  }
+
   async function pickImport(calendarId: number): Promise<void> {
     try {
       const file = await openICSFile()
@@ -1265,7 +1292,7 @@
 </script>
 
 <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
-<section class="screen" aria-label={$t('space.calendar')} data-file-drop-target="calendar" bind:clientWidth={width} on:keydown={onKeydown}>
+<section class="screen" aria-label={$t('space.calendar')} data-file-drop-target="calendar" bind:clientWidth={width} on:keydown={onKeydown} on:dragover={onBrowserDragOver} on:drop={onBrowserDrop}>
   {#if !narrow || sideOpen}
     <div class="side" class:drawer={narrow} transition:fly={{ x: narrow ? (rtl ? 24 : -24) : 0, duration: dur(narrow ? motion.base : 0) }}>
       <CalendarSidebar

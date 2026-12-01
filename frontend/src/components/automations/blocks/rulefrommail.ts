@@ -36,6 +36,8 @@ export interface RuleDraft {
   scriptId: number
   block: string
   choices: RuleChoice[]
+  /** The account the source message belongs to. */
+  accountId?: number
 }
 
 /** The rule from a message open now, or null. */
@@ -88,7 +90,8 @@ export async function createRuleFromMail(messageId: number): Promise<void> {
     input.trigger = { type: ruleTrigger, params: {} }
     input.permissions = withTriggerPermission(catalog, ruleTrigger, [])
     const script = await createScript(input)
-    ruleDraft.set({ scriptId: script.id, block: block.id, choices })
+    const accountId = typeof fields.account_id === 'number' ? fields.account_id : 0
+    ruleDraft.set({ scriptId: script.id, block: block.id, choices, accountId })
     openSpace('automations')
   } catch (err) {
     toastError(errorMessage(err))

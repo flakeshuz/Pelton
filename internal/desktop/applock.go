@@ -7,8 +7,6 @@ import (
 
 	"github.com/peltonapp/Pelton/internal/applock"
 	"github.com/peltonapp/Pelton/internal/storage"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // The app lock: Pelton locks after an idle time or on demand, and the user
@@ -138,12 +136,7 @@ func (a *App) initLock() {
 		a.lock.Lock()
 	}
 	goSafe("watching for an idle app lock", a.watchIdle)
-	if a.wapp != nil {
-		a.wapp.Event.OnApplicationEvent(events.Common.SystemWillSleep, func(*application.ApplicationEvent) {
-			a.lock.Lock()
-			a.lockMailVaults()
-		})
-	}
+	a.installSystemSleepLockHook()
 	a.watchScreenLock()
 }
 
@@ -192,19 +185,7 @@ func (a *App) onLockChanged(locked bool) {
 // hideWindowsForLock hides every visible window but the main one and
 // remembers which, so unlocking brings them back.
 func (a *App) hideWindowsForLock() {
-	if a.wapp == nil {
-		return
-	}
-	var hidden []string
-	for _, w := range a.wapp.Window.GetAll() {
-		if a.win != nil && w.Name() == a.win.Name() {
-			continue
-		}
-		if w.IsVisible() {
-			w.Hide()
-			hidden = append(hidden, w.Name())
-		}
-	}
+	hidden := a.hideRuntimeWindows()
 	a.lockWinMu.Lock()
 	a.lockHidden = append(a.lockHidden, hidden...)
 	a.lockWinMu.Unlock()
@@ -216,14 +197,7 @@ func (a *App) restoreWindowsAfterLock() {
 	names := a.lockHidden
 	a.lockHidden = nil
 	a.lockWinMu.Unlock()
-	if a.wapp == nil {
-		return
-	}
-	for _, name := range names {
-		if w, ok := a.wapp.Window.GetByName(name); ok {
-			w.Show()
-		}
-	}
+	a.restoreRuntimeWindows(names)
 }
 
 // maskForLock replaces a notification with one naming nothing while the app

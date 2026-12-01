@@ -98,28 +98,11 @@ func isICSPath(path string) bool {
 // inspectICS counts the events of an iCalendar text that an import would take,
 // names the first five, and counts the tasks.
 func inspectICS(data []byte) (int, []string, int, error) {
-	parsed, _, err := parseCalendarData(data)
+	inspection, err := ical.Inspect(data, time.Local)
 	if err != nil {
 		return 0, nil, 0, err
 	}
-	tasks := len(ical.SplitTodos(parsed, time.Local))
-	objs, err := ical.Split(parsed, time.Local)
-	if err != nil && !(errors.Is(err, ical.ErrNoEvent) && tasks > 0) {
-		return 0, nil, 0, err
-	}
-	count := 0
-	summaries := []string{}
-	for _, obj := range objs {
-		first := obj.First()
-		if obj.UID() == "" || first == nil || first.Start.IsZero() {
-			continue
-		}
-		count++
-		if len(summaries) < 5 {
-			summaries = append(summaries, first.Summary)
-		}
-	}
-	return count, summaries, tasks, nil
+	return inspection.Events, inspection.Summaries, inspection.Tasks, nil
 }
 
 // DecodeJSCalendar reads pasted JSCalendar text into event drafts with no

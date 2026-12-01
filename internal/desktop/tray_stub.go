@@ -1,4 +1,4 @@
-//go:build !windows && !linux
+//go:build !windows && !linux && !js && !wasip1
 
 package desktop
 

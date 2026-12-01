@@ -1,25 +1,76 @@
 <script lang="ts">
   // the chips above a rule made from a message: one click matches it on
   // another field the message's type offers, e.g. the subject or the List-Id.
+  // the rule can also move matching mail and create a linked task.
   import xIcon from '@phosphor-icons/core/assets/duotone/x-duotone.svg?raw'
   import Ph from '../../common/Ph.svelte'
+  import Select from '../../common/Select.svelte'
   import { t } from '../../../lib/i18n'
   import { entryLabel } from '../../../lib/scripting'
+  import { sidebar } from '../../../stores/accounts'
   import { getEditor } from './context'
   import { ruleDraft, type RuleChoice, type RuleDraft } from './rulefrommail'
-  import { emptyGroup, findBlock, setCond } from './tree'
+  import {
+    actionBlock,
+    emptyGroup,
+    findBlock,
+    insertBlock,
+    newId,
+    setCond,
+    updateBlock,
+  } from './tree'
 
   /** The rule on screen. */
   export let draft: RuleDraft
 
   const ed = getEditor()
   const { tree } = ed
+  let selectedFolder = ''
 
   $: when = findBlock($tree, draft.block)?.branches?.[0]?.when
   $: current = when?.items?.length === 1 ? JSON.stringify(when.items[0]) : ''
+  $: folders = $sidebar.data?.foldersByAccount[draft.accountId ?? 0] ?? []
+  $: folderItems = folders
+    .filter((folder) => !folder.attributes?.some((attribute) => attribute.toLowerCase() === '\\noselect'))
+    .map((folder) => ({ value: folder.imapPath, label: folder.imapPath }))
 
   function pick(c: RuleChoice): void {
     ed.apply(setCond($tree, { block: draft.block, branch: 0, path: [] }, { ...emptyGroup(), items: [c.cond] }), draft.block)
+  }
+
+  function setMove(folder: string): void {
+    if (!folder) {
+      return
+    }
+    selectedFolder = folder
+    const branch = findBlock($tree, draft.block)?.branches?.[0]
+    if (!branch) {
+      return
+    }
+    const existing = branch.body?.find((block) => block.kind === 'action' && block.type === 'mail.move')
+    if (existing) {
+      ed.apply(updateBlock($tree, existing.id, (block) => {
+        block.args = { folder: { value: folder } }
+      }), existing.id)
+      return
+    }
+    const id = newId($tree)
+    const action = actionBlock($tree, 'mail.move', id)
+    action.args = { folder: { value: folder } }
+    ed.apply(insertBlock($tree, { slot: { parent: draft.block, key: 0 }, index: branch.body?.length ?? 0 }, action), id)
+  }
+
+  function createTask(): void {
+    const branch = findBlock($tree, draft.block)?.branches?.[0]
+    if (!branch) {
+      return
+    }
+    if (branch.body?.some((block) => block.kind === 'action' && block.type === 'tasks.from_mail')) {
+      return
+    }
+    const id = newId($tree)
+    const action = actionBlock($tree, 'tasks.from_mail', id)
+    ed.apply(insertBlock($tree, { slot: { parent: draft.block, key: 0 }, index: branch.body?.length ?? 0 }, action), id)
   }
 </script>
 
@@ -31,6 +82,19 @@
       <span class="value">{c.value}</span>
     </button>
   {/each}
+  {#if folderItems.length > 0}
+    <div class="folder">
+      <Select
+        value={selectedFolder}
+        items={folderItems}
+        ariaLabel={$t('detail.moveDialog.title')}
+        on:change={(event) => setMove(event.detail)}
+      />
+    </div>
+  {/if}
+  <button type="button" class="action" on:click={createTask}>
+    {$t('scripts.action.tasks.from_mail')}
+  </button>
   <button type="button" class="close" aria-label={$t('scripts.blocks.rule.dismiss')} title={$t('scripts.blocks.rule.dismiss')} on:click={() => ruleDraft.set(null)}>
     <Ph svg={xIcon} size={12} />
   </button>
@@ -79,6 +143,25 @@
   .close:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+  }
+
+  .folder {
+    min-width: calc(var(--control-height) * 8);
+  }
+
+  .action {
+    min-height: var(--chip-height);
+    padding: 0 var(--space-2);
+    border: var(--hairline) solid var(--border-default);
+    border-radius: var(--radius-control);
+    background: var(--surface-base);
+    color: var(--text-primary);
+    font-size: var(--fz-meta);
+    cursor: var(--cursor-action);
+  }
+
+  .action:hover {
+    background: var(--surface-hover);
   }
 
   .key {

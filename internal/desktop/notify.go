@@ -5,23 +5,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/peltonapp/Pelton/internal/storage"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
-// Native OS notifications for new mail (#126), through the Wails notification
-// service on every platform: UserNotifications on macOS, so the alert carries
-// the app's own icon (#143); a toast on Windows, under Pelton's name and the
-// exe's icon (#170); and a dbus notification on Linux. A click on one opens the
-// message it was about, wherever the platform reports clicks back.
-// Notifications only fire for INBOX so sent/archived mail moved by a sync never
-// notifies.
-
-// notification is one OS notification waiting to be delivered. The message id
-// travels with it so a click can open that message.
+// notification is one user-configured notification.
 type notification struct {
 	title     string
 	body      string
@@ -41,9 +30,6 @@ const notifyDataMessageID = "messageId"
 
 // notifyDataChatRoom is the key of the chat room id in a notification's data.
 const notifyDataChatRoom = "chatRoom"
-
-// notifySeq makes notification ids unique within a run.
-var notifySeq atomic.Int64
 
 // notifyMessageID reads a message id back out of a clicked notification's
 // data. ok is false for anything else, including a summary notification, which
@@ -69,62 +55,6 @@ func notifyDataID(data map[string]any, key string) (int64, bool) {
 		id, _ = strconv.ParseInt(v, 10, 64)
 	}
 	return id, id > 0
-}
-
-// deliverNotification posts one notification. Without the service (tests, or
-// a dev build outside an .app on macOS) it does nothing. On macOS the first one asks for permission; after that the
-// stored answer is used without asking again. The sound is off on purpose:
-// what Pelton should make a noise about is its own question (#240).
-func (a *App) deliverNotification(n notification) error {
-	if a.notifier == nil || !a.notifyReady.Load() {
-		return nil
-	}
-	if ok, err := a.notifier.RequestNotificationAuthorization(); err != nil || !ok {
-		return fmt.Errorf("pelton: notifications not allowed: %v", err)
-	}
-	data := map[string]any{}
-	if n.messageID > 0 {
-		data[notifyDataMessageID] = n.messageID
-	}
-	if n.feedEntryID > 0 {
-		data[notifyDataFeedEntry] = n.feedEntryID
-	}
-	if n.chatRoom != "" {
-		data[notifyDataChatRoom] = n.chatRoom
-	}
-	options := notifications.NotificationOptions{
-		ID:    "pelton-" + strconv.FormatInt(notifySeq.Add(1), 10),
-		Title: n.title,
-		Body:  n.body,
-		Data:  data,
-		Sound: &notifications.NotificationSound{Silent: true},
-	}
-	if n.actions && n.messageID > 0 {
-		lang := a.stringSetting(settingLanguage, "en")
-		actions := enabledNotifyActions(func(key string) bool { return a.boolSetting(key, true) })
-		if len(actions) > 0 {
-			if category, ok := a.ensureNotifyCategory(actions, lang, notifyStringsFor(lang)); ok {
-				options.CategoryID = category
-				return a.notifier.SendNotificationWithActions(options)
-			}
-		}
-	}
-	return a.notifier.SendNotification(options)
-}
-
-// onNotificationResponse runs when a notification is clicked or one of its
-// buttons is pressed. See dispatchNotificationResponse. A button's work can
-// reach the mail server, so it runs off the thread the system called on.
-func (a *App) onNotificationResponse(result notifications.NotificationResult) {
-	if result.Error != nil {
-		a.log.Warn("notification response", "err", result.Error)
-		return
-	}
-	go func() {
-		if err := dispatchNotificationResponse(a.notifyHandlers(), result.Response); err != nil {
-			a.log.Warn("notification button", "action", result.Response.ActionIdentifier, "err", err)
-		}
-	}()
 }
 
 // notifyStrings holds the localizable text of a new-mail notification. Like the
@@ -420,10 +350,7 @@ func notifyBody(m *storage.Message, s notifyStrings) string {
 	return from + "\n" + subject
 }
 
-// sendNotification raises one native OS notification, logging (not failing) on
-// error so a notification backend that is missing or busy never disrupts sync.
-// The delivery itself is per platform: see notify_darwin.go, notify_windows.go
-// and notify_other.go.
+// sendNotification logs a delivery failure without disrupting sync.
 func (a *App) sendNotification(n notification) {
 	n = a.maskForLock(n)
 	if a.notificationForTest != nil {
@@ -433,28 +360,4 @@ func (a *App) sendNotification(n notification) {
 	if err := a.deliverNotification(n); err != nil {
 		a.log.Warn("notify", "err", err)
 	}
-}
-
-// openFromNotification brings the window up and opens the message a clicked
-// notification was about. Only Windows can report a click back today; the other
-// two backends have no per-notification callback at all.
-//
-// The message is looked up rather than trusted: by the time a toast is clicked
-// it may have been deleted, moved, or left behind by a profile switch. Any of
-// those just show the window, which is what the click asked for first.
-func (a *App) openFromNotification(messageID int64) {
-	a.showWindow()
-	if a.store == nil {
-		return
-	}
-	m, err := a.store.GetMessage(a.ctx, messageID)
-	if err != nil {
-		a.log.Warn("open the message a notification was about", "id", messageID, "err", err)
-		return
-	}
-	a.emit(EventOpenMessage, OpenMessageEvent{
-		MessageID: m.ID,
-		AccountID: m.AccountID,
-		FolderID:  m.FolderID,
-	})
 }

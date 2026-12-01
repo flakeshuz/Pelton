@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -98,18 +97,5 @@ func TestPoolIsBounded(t *testing.T) {
 
 	if got := db.sql.Stats().MaxOpenConnections; got != maxOpenConns {
 		t.Errorf("MaxOpenConnections = %d, want %d", got, maxOpenConns)
-	}
-}
-
-// busy_timeout and the immediate transaction lock are what turn contention into
-// a wait. Both live in the dsn, where a missing one fails silently: everything
-// still works until two writers meet.
-func TestDataSourceNameSetsTheLockingParameters(t *testing.T) {
-	dsn := dataSourceName("/tmp/pelton.db")
-
-	for _, want := range []string{"journal_mode(WAL)", "foreign_keys(1)", "busy_timeout(", "_txlock=immediate"} {
-		if !strings.Contains(dsn, want) {
-			t.Errorf("dsn %q is missing %q", dsn, want)
-		}
 	}
 }

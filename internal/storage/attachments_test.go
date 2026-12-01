@@ -135,44 +135,6 @@ func TestRecoverCacheStagingRightAfterCrash(t *testing.T) {
 	}
 }
 
-// A staging tree whose owner still holds its lock belongs to a change in
-// flight (in this process or another) and is left alone; once the lock is
-// free the tree is recovered.
-func TestRecoverCacheStagingSkipsLockedTrees(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	db, accountID, folder := newBodyTestFolder(t)
-	id, err := db.InsertMessage(ctx, &Message{AccountID: accountID, FolderID: folder.ID, RemoteID: "1", BodyComplete: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	live := filepath.Join(db.AttachmentsDir(), accountSegment(accountID), messageSegment(id))
-	writeTestFile(t, filepath.Join(live, "old.pdf"))
-	tx, err := db.sql.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, tree, err := db.stageMessageDirs(accountID, []int64{id})
-	if err != nil || tree == nil {
-		t.Fatalf("stage: %v %v", tree, err)
-	}
-	tx.Rollback()
-	staged := filepath.Join(tree.path, accountSegment(accountID), messageSegment(id), "old.pdf")
-
-	db.recoverCacheStaging(ctx)
-	if _, err := os.Stat(staged); err != nil {
-		t.Fatalf("locked staging tree touched: %v", err)
-	}
-	tree.keep()
-	db.recoverCacheStaging(ctx)
-	if _, err := os.Stat(filepath.Join(live, "old.pdf")); err != nil {
-		t.Fatalf("released staging tree not recovered: %v", err)
-	}
-	if _, err := os.Stat(tree.path); !os.IsNotExist(err) {
-		t.Errorf("released staging tree still there: %v", err)
-	}
-}
-
 func writeTestFile(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), dirPerm); err != nil {

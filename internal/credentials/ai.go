@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/zalando/go-keyring"
 )
 
 // aiPrefix namespaces an AI provider's API key, apart from every other entry.
@@ -17,7 +16,7 @@ func StoreAIKey(id, key string) error {
 		return DeleteAIKey(id)
 	}
 	remember(key)
-	if err := keyring.Set(service, aiPrefix+id, key); err != nil {
+	if err := keyringSet(service, aiPrefix+id, key); err != nil {
 		return fmt.Errorf("credentials: store the AI key: %w", err)
 	}
 	return nil
@@ -26,8 +25,8 @@ func StoreAIKey(id, key string) error {
 // LoadAIKey returns the API key of the AI provider with this id, "" when it
 // has none.
 func LoadAIKey(id string) (string, error) {
-	raw, err := keyring.Get(service, aiPrefix+id)
-	if errors.Is(err, keyring.ErrNotFound) {
+	raw, err := keyringGet(service, aiPrefix+id)
+	if errors.Is(err, ErrNotFound) {
 		return "", nil
 	}
 	if err != nil {
@@ -40,8 +39,8 @@ func LoadAIKey(id string) (string, error) {
 // DeleteAIKey removes the API key of the AI provider with this id. A missing
 // entry is not an error.
 func DeleteAIKey(id string) error {
-	err := keyring.Delete(service, aiPrefix+id)
-	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	err := keyringDelete(service, aiPrefix+id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("credentials: delete the AI key: %w", err)
 	}
 	return nil

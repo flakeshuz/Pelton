@@ -215,6 +215,21 @@ describe('BlockEditor', () => {
     await user.click(chips.getByRole('button', { name: /List-Id/ }))
     expect(last().blocks[0].branches?.[0].when.items?.[0]).toEqual({ kind: 'condition', type: 'mail.header', args: { value: { value: 'list.x.org' }, name: { value: 'List-Id' } } })
   })
+
+  it('adds a task action to a rule created from mail', async () => {
+    const choices = ruleChoices(blockCatalog, 'message', { from: 'news@x.org', subject: 'Weekly' })
+    const tree = treeOf([{ id: 'b1', kind: 'if', branches: [{ when: { kind: 'all', items: [choices[0].cond] }, body: [] }] }])
+    store.selectedScriptId.set(5)
+    ruleDraft.set({ scriptId: 5, block: 'b1', choices, accountId: 0 })
+    const { user, last } = setup(tree)
+    await user.click(screen.getByRole('button', { name: 'Turn the mail into a task' }))
+    expect(last().blocks[0].branches?.[0].body).toContainEqual({
+      id: 'b2',
+      kind: 'action',
+      type: 'tasks.from_mail',
+      args: {},
+    })
+  })
 })
 
 describe('rule from mail', () => {

@@ -1,6 +1,8 @@
 build/bin
 node_modules
 frontend/dist
+/frontend/public/wasm/ical.wasm
+/frontend/public/wasm/wasm_exec.js
 
 # what scripts/build.sh generates for a Windows build: the resource .syso next
 # to main.go, and the NSIS defines and WebView2 bootstrapper the installer

@@ -17,6 +17,8 @@ import (
 	"github.com/peltonapp/Pelton/internal/storage"
 )
 
+var errBrowserOpenAttachmentUnavailable = errors.New("pelton: opening attachments in desktop applications is unavailable in browser mode")
+
 // The attachments browser: every attachment across the profile's mail in one
 // paged list, and the per-sender summary the reader's sender panel shows.
 
@@ -283,6 +285,9 @@ func matchPart(parts []pimap.Attachment, stored []storage.Attachment, att storag
 // OpenAttachmentFile copies an attachment to a temporary folder and opens it
 // with the application the system has for its type.
 func (a *App) OpenAttachmentFile(messageID, attachmentID int64) error {
+	if a.webMode {
+		return errBrowserOpenAttachmentUnavailable
+	}
 	if err := a.ready(); err != nil {
 		return err
 	}

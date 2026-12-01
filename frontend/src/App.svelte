@@ -781,9 +781,7 @@
     // for screenshots, so the dialog would just be in the way there.
     nightlyOpen = !demo && !resumed && (await isNightly().catch(() => false))
 
-    await initPrefs()
-    await initSidebarState()
-    await initComposePrefs()
+    await Promise.all([initPrefs(), initSidebarState(), initComposePrefs()])
     warmUp([
       get(prefs).design === 'classic' ? loadClassicCompose : loadComposer,
       ...(get(prefs).design === 'classic' ? [] : [loadAttachmentsBrowser]),
@@ -814,6 +812,7 @@
       void restoreTabs(get(prefs).restoreTabs)
     }
     void loadProfiles()
+    const outboxReady = loadOutbox()
     initProgress()
     await loadSidebar()
     // the sidebar data has to be here first: a configured or remembered folder
@@ -825,7 +824,7 @@
     // the history starts where the window opened, not on the default list.
     clearNavHistory()
     void loadViews()
-    await loadOutbox()
+    await outboxReady
 
     // in demo mode, skip onboarding and show a sync in progress for the screenshot.
     if (demo) {

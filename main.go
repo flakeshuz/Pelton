@@ -53,7 +53,8 @@ func main() {
 	// `pelton status`, `pelton list` and the rest are the command line tool,
 	// answered here before any window exists (internal/cli). Windows builds
 	// the app without a console, so there the tool is cmd/pelton.
-	if runtime.GOOS != "windows" && cli.IsCommand(os.Args[1:]) {
+	webMode := len(os.Args) > 1 && os.Args[1] == "web"
+	if !webMode && runtime.GOOS != "windows" && cli.IsCommand(os.Args[1:]) {
 		self, _ := os.Executable()
 		os.Exit(cli.Run(version, channel, self))
 	}
@@ -68,7 +69,7 @@ func main() {
 		tray = nightlyTrayIcon
 	}
 
-	if err := desktop.Run(desktop.Config{
+	cfg := desktop.Config{
 		Assets:          assets,
 		Version:         version,
 		Channel:         channel,
@@ -76,7 +77,13 @@ func main() {
 		ProgramLicense:  programLicense,
 		TrayIcon:        tray,
 		DemoMode:        demoMode,
-	}); err != nil {
+	}
+	run := desktop.Run
+	if webMode {
+		run = desktop.RunWeb
+	}
+	if err := run(cfg); err != nil {
 		println("Error:", err.Error())
+		os.Exit(1)
 	}
 }

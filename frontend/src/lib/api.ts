@@ -11,6 +11,7 @@
 
 import * as App from '../../bindings/github.com/peltonapp/Pelton/internal/desktop/app'
 import * as desktop from '../../bindings/github.com/peltonapp/Pelton/internal/desktop/models'
+import { Call } from '@wailsio/runtime'
 import type { NewsletterSender, InsightsStorage, InsightsVolume, InsightsPeople } from './mailstats'
 import {
   isDemoActive,
@@ -27,6 +28,8 @@ import {
   demoThread,
 } from './demo'
 import { noteAction } from './coach'
+import { inspectCalendar } from './icalwasm'
+import { isPeltonWebRuntime } from './webtransport'
 import type { AIKind, AIProvider, AIProviderInput, AITestResult, AIScriptOptions } from './ai'
 import type {
   Account,
@@ -1366,6 +1369,10 @@ export function readOutboxLog(): Promise<OutboxLogEntry[]> {
 // openOutboxWindow shows the send activity in a window of its own, or brings
 // the one already open forward.
 export function openOutboxWindow(): Promise<void> {
+  if (isPeltonWebRuntime()) {
+    openBrowserTab('outbox')
+    return Promise.resolve()
+  }
   return App.OpenOutboxWindow()
 }
 
@@ -1992,18 +1999,32 @@ export function deleteAddress(email: string): Promise<void> {
 
 // setWindowTitle updates the native window title to reflect context.
 export function setWindowTitle(title: string): void {
+  if (isPeltonWebRuntime()) {
+    if (title) {
+      document.title = title
+    }
+    return
+  }
   void App.SetWindowTitle(title)
 }
 
 // closeWindow does what the window's close button does, following the close
 // action setting: hide and keep syncing, or quit.
 export function closeWindow(): void {
+  if (isPeltonWebRuntime()) {
+    window.close()
+    return
+  }
   void App.CloseWindow()
 }
 
 // closeCurrentWindow closes a message window it is called from; from the main
 // window it does what closeWindow does.
 export function closeCurrentWindow(): void {
+  if (isPeltonWebRuntime()) {
+    window.close()
+    return
+  }
   void App.CloseCurrentWindow()
 }
 
@@ -2014,12 +2035,37 @@ export function openMessageWindow(id: number, title: string): Promise<void> {
   if (isDemoActive()) {
     return Promise.resolve()
   }
+  if (isPeltonWebRuntime()) {
+    openBrowserTab('message', { id: String(id) })
+    return Promise.resolve()
+  }
   return App.OpenMessageWindow(id, title)
 }
 
 // openComposeWindow moves a compose pane's state into a window of its own,
 // which picks it up with takeComposeSession.
-export function openComposeWindow(session: unknown): Promise<void> {
+export async function openComposeWindow(session: unknown): Promise<void> {
+  if (isPeltonWebRuntime()) {
+    const tab = window.open('about:blank', '_blank')
+    if (!tab) {
+      throw new Error('The browser blocked opening a compose tab')
+    }
+    tab.opener = null
+    try {
+      const token = await Call.ByName(
+        'github.com/peltonapp/Pelton/internal/desktop.App.OpenComposeBrowserTab',
+        JSON.stringify(session),
+      ) as string
+      const url = new URL('/', window.location.origin)
+      url.searchParams.set('window', 'compose')
+      url.searchParams.set('token', token)
+      tab.location.replace(url.href)
+    } catch (error) {
+      tab.close()
+      throw error
+    }
+    return
+  }
   return App.OpenComposeWindow(JSON.stringify(session))
 }
 
@@ -2192,6 +2238,15 @@ export function toggleMaximiseWindow(): Promise<void> {
 /** Reports whether the main window is maximised. */
 export function isWindowMaximised(): Promise<boolean> {
   return App.IsWindowMaximised()
+}
+
+function openBrowserTab(view: 'message' | 'outbox', params: Record<string, string> = {}): void {
+  const url = new URL('/', window.location.origin)
+  url.searchParams.set('window', view)
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value)
+  }
+  window.open(url.href, '_blank', 'noopener,noreferrer')
 }
 
 // toggleFullscreen enters or leaves fullscreen.
@@ -3030,12 +3085,76 @@ export function importICSData(calendarId: number, data: string): Promise<ICSImpo
 
 /** openICSFile asks for a calendar file and reads it for import; an empty name means cancelled. */
 export function openICSFile(): Promise<ICSFile> {
+  if (isPeltonWebRuntime()) {
+    return pickBrowserICSFile()
+  }
   return App.OpenICSFile() as unknown as Promise<ICSFile>
 }
 
 /** readICSFiles reads dropped or opened calendar files for import. */
 export function readICSFiles(paths: string[]): Promise<ICSFile[]> {
   return App.ReadICSFiles(paths) as unknown as Promise<ICSFile[]>
+}
+
+/** readICSBrowserFiles reads browser-selected or dropped calendar files. */
+export async function readICSBrowserFiles(files: File[]): Promise<ICSFile[]> {
+  const result: ICSFile[] = []
+  for (const file of files) {
+    result.push(await inspectBrowserICSFile(file))
+  }
+  return result
+}
+
+function pickBrowserICSFile(): Promise<ICSFile> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = '.ics,.ical,.icalendar,.ifb,.json,.jscal'
+    input.addEventListener('change', () => {
+      input.remove()
+      const file = input.files?.item(0)
+      if (!file) {
+        resolve(emptyICSFile())
+        return
+      }
+      void inspectBrowserICSFile(file).then(resolve, reject)
+    }, { once: true })
+    input.addEventListener('cancel', () => {
+      input.remove()
+      resolve(emptyICSFile())
+    }, { once: true })
+    input.click()
+  })
+}
+
+async function inspectBrowserICSFile(file: File): Promise<ICSFile> {
+  const result: ICSFile = {
+    name: file.name,
+    data: '',
+    events: 0,
+    summaries: [],
+    tasks: 0,
+    error: '',
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    result.error = 'the file is too large'
+    return result
+  }
+  try {
+    result.data = await file.text()
+    const inspection = await inspectCalendar(result.data)
+    result.events = inspection.events
+    result.summaries = inspection.summaries
+    result.tasks = inspection.tasks
+    result.error = inspection.error ?? ''
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error)
+  }
+  return result
+}
+
+function emptyICSFile(): ICSFile {
+  return { name: '', data: '', events: 0, summaries: [], tasks: 0, error: '' }
 }
 
 /** consumePendingICS returns the .ics files the app was asked to open, once. */

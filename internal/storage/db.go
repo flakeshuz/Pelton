@@ -5,7 +5,7 @@
 // every read, plus a key value store for ui preferences. It never holds
 // credentials: those live in the os keyring, referenced only by account id.
 //
-// The driver is the pure go modernc.org/sqlite so cross compiling needs no cgo.
+// Native builds use modernc.org/sqlite; JS/WASM builds use the Node SQLite host.
 package storage
 
 import (
@@ -22,8 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -171,11 +169,6 @@ func (d *DB) Handle() *sql.DB {
 	return d.sql
 }
 
-// maxOpenConns caps the connection pool. One writer at a time is all sqlite
-// allows whatever this is set to; the rest of the ceiling is for readers, and
-// keeping it small keeps the queue for the write lock short and predictable.
-const maxOpenConns = 8
-
 // dataSourceName builds the dsn. the pragmas are set as query params so they
 // apply to every connection the pool opens, not just the first one. wal
 // improves read and write concurrency, foreign_keys enforces the cascades.
@@ -193,11 +186,6 @@ const maxOpenConns = 8
 // average. Caching a message with attachments writes their bytes to disk
 // inside its transaction, so on a slow disk with a large attachment that is
 // well past the 5s this used to allow.
-func dataSourceName(path string) string {
-	const params = "_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(15000)&_txlock=immediate"
-	return fmt.Sprintf("file:%s?%s", path, params)
-}
-
 // Close closes the underlying connection pool.
 func (d *DB) Close() error {
 	if err := d.sql.Close(); err != nil {

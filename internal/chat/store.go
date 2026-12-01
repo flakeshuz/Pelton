@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"go.mau.fi/util/dbutil"
-	_ "modernc.org/sqlite"
 
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"

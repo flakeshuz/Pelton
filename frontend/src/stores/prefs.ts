@@ -7,6 +7,7 @@
 import { writable } from 'svelte/store'
 import type { QuickComposeStatus, UIPrefs, ThemePref, DensityPref, EditorMode, ViewsPlacement, CloseAction, LogLevel, SelectAllScope, SearchKind, SearchSortPref, DesignPref, LayoutMode, NavStyle, RailSide, PaneStyle, AvatarPlacement, ContactsView, ComposeOpenIn, ReaderWidth, AfterMove, AfterReplySend, FollowUpInterval, ProjectsView, NoteEditorMode, ChatNotifyMode, HtmlColors, AutoconfigLookup, KeySources } from '../lib/types'
 import { getUIPrefs, setSetting, SettingKeys, systemColorScheme, setWindowTheme, getThemeApply, setQuickCompose, enableAutoEncrypt } from '../lib/api'
+import { requestWebNotificationPermission } from '../lib/webtransport'
 import { applyTheme, applyDensity, applyAccent, applyScale, applyReduceMotion, applyHandCursor, setThemeSchedule, applyUIFont, applyMonoFont, applyCorners, applyDesign, watchSystemTheme, setSystemSchemeOverride, resolveTheme } from '../theme/theme'
 import { applyUserTheme } from '../theme/usertheme'
 import { uiFontStack, monoFontStack } from '../lib/fonts'
@@ -213,19 +214,17 @@ function applyAll(p: UIPrefs): void {
 // initPrefs loads preferences, applies them, and keeps the theme in sync with
 // the os while in system mode. call once at startup.
 export async function initPrefs(): Promise<void> {
-  const loaded = await getUIPrefs()
+  const [loaded, scheme] = await Promise.all([
+    getUIPrefs(),
+    systemColorScheme().catch(() => ''),
+  ])
   prefs.set(loaded)
 
   // on Linux the css prefers-color-scheme query never reports the desktop dark
   // preference, so resolve it natively first; elsewhere this returns "" and the
   // media query is used. done before applyAll so the first paint is correct.
-  try {
-    const scheme = await systemColorScheme()
-    if (scheme === 'dark' || scheme === 'light') {
-      setSystemSchemeOverride(scheme)
-    }
-  } catch {
-    // fall back to the media query
+  if (scheme === 'dark' || scheme === 'light') {
+    setSystemSchemeOverride(scheme)
   }
 
   applyAll(loaded)
@@ -567,6 +566,11 @@ export function setFlagColorSync(value: boolean): void {
 export function setNotifyNewMail(value: boolean): void {
   prefs.update((p) => ({ ...p, notifyNewMail: value }))
   void setSetting(SettingKeys.notifyNewMail, String(value))
+  if (value) {
+    void requestWebNotificationPermission().catch((error: unknown) => {
+      console.warn('Pelton: browser notification permission request failed', error)
+    })
+  }
 }
 
 /** The buttons a new-mail notification can carry. */

@@ -319,8 +319,11 @@ func (a *App) emit(name string, payload any) {
 	if a.emitForTest != nil {
 		a.emitForTest(name, payload)
 	}
+	if a.webEvents != nil {
+		a.webEvents.Publish(name, payload)
+	}
 	if a.wapp == nil || !a.runtimeReady.Load() {
 		return
 	}
-	a.wapp.Event.Emit(name, payload)
+	a.emitRuntimeEvent(name, payload)
 }

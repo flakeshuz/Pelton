@@ -30,23 +30,22 @@ import (
 	"github.com/peltonapp/Pelton/internal/scripting"
 	"github.com/peltonapp/Pelton/internal/search"
 	"github.com/peltonapp/Pelton/internal/storage"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/dock"
+	"github.com/peltonapp/Pelton/internal/webbridge"
 	"golang.org/x/oauth2"
 )
 
 // App is the bound application object. Its exported methods form the api the
 // frontend calls.
 type App struct {
+	platformState
+
 	ctx context.Context
 	// wapp is the running wails application and win its one window. Both are
 	// nil in tests, where every runtime call is a no-op.
-	wapp *application.App
-	win  *application.WebviewWindow
-	// windowOptions is what the main window is created with, filled in by Run
-	// and completed in ServiceStartup once the remembered geometry is readable.
-	windowOptions application.WebviewWindowOptions
+	webMode          bool
+	webEvents        *webbridge.Hub
+	webWindowFocused atomic.Bool
+	webFullscreen    atomic.Bool
 	// windowMaterial is set when the window was created over a native
 	// material (material.go).
 	windowMaterial bool
@@ -75,7 +74,6 @@ type App struct {
 	// notifyCategories holds the ids of the button sets already registered
 	// with the notification service in this run (notify_actions.go).
 	notifyCategories sync.Map
-	dock             *dock.DockService
 	log              *slog.Logger
 	// sentCopies tracks the copies of sent mail still on their way to the Sent
 	// folder (bind_sync.go), which run after the outbox has moved on.
@@ -172,14 +170,6 @@ type App struct {
 	// trayIcon is the embedded .ico for the tray (see tray_windows.go and
 	// tray_linux.go); empty on macOS.
 	trayIcon []byte
-	// mailMenuItems are the native Mail-menu items that act on the open message;
-	// they start disabled and SetMailActionsEnabled toggles them as the frontend's
-	// open message changes. mailActionsEnabled mirrors that same state so a menu
-	// rebuild (RebuildMenu, on a language change) can restore it instead of
-	// resetting every item back to disabled.
-	mailMenuItems      []*application.MenuItem
-	mailActionsEnabled bool
-
 	// quitRequested marks a quit the user asked for directly (the Quit menu
 	// item, the tray's Quit) so beforeClose does not mistake it for a window
 	// close and hide the window instead of exiting.
@@ -405,20 +395,6 @@ func newApp(version, channel string) *App {
 	return a
 }
 
-// ServiceStartup is the wails service startup hook. It opens the store, runs
-// migrations, creates the window, builds the outbox queue and starts
-// background services. A failure here is fatal to a useful app, so we log
-// loudly; the ui surfaces the missing store via the bound methods returning
-// errors. It always returns nil: an error would stop the app from starting at
-// all, and a window that explains the problem is worth more than none.
-//
-// It runs before the native event loop, so nothing here may wait on the main
-// thread.
-func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	a.startup(ctx)
-	return nil
-}
-
 func (a *App) startup(ctx context.Context) {
 	// wails cancels its context the moment a quit starts, but the shutdown
 	// path still writes the window geometry with this one.
@@ -429,7 +405,9 @@ func (a *App) startup(ctx context.Context) {
 	// ordinary context and never reach this, so those calls stay no-ops there
 	// rather than taking the process down.
 	a.runtimeReady.Store(true)
-	a.watchQuitEvent()
+	if !a.webMode {
+		a.watchQuitEvent()
+	}
 
 	// --debug has to work before the store is up, since "the app will not
 	// start" is one of the reasons to reach for it. With no store there are no
@@ -442,10 +420,12 @@ func (a *App) startup(ctx context.Context) {
 	if err != nil {
 		a.log.Error("open store", "err", err)
 		close(a.storeReady)
-		a.createWindow()
-		// even without a store the tray must come up: with the window closed
-		// it is the only visible way to reopen or quit the app.
-		a.startTray()
+		if !a.webMode {
+			a.createWindow()
+			// even without a store the tray must come up: with the window closed
+			// it is the only visible way to reopen or quit the app.
+			a.startTray()
+		}
 		return
 	}
 	a.store = store
@@ -461,16 +441,18 @@ func (a *App) startup(ctx context.Context) {
 	a.initLock()
 	close(a.storeReady)
 
-	// as early as the store allows, so the window opens at its remembered
-	// frame rather than resizing in front of the user.
-	a.applySavedGeometry(&a.windowOptions)
-	a.applyWindowMaterial(&a.windowOptions)
-	a.applyWindowFrame(&a.windowOptions)
-	a.createWindow()
+	if !a.webMode {
+		// as early as the store allows, so the window opens at its remembered
+		// frame rather than resizing in front of the user.
+		a.applySavedGeometry(&a.windowOptions)
+		a.applyWindowMaterial(&a.windowOptions)
+		a.applyWindowFrame(&a.windowOptions)
+		a.createWindow()
 
-	// the tray icon (Windows and Linux; no-op elsewhere). started after the
-	// store is up so its menu labels can follow the language setting.
-	a.startTray()
+		// the tray icon (Windows and Linux; no-op elsewhere). started after the
+		// store is up so its menu labels can follow the language setting.
+		a.startTray()
+	}
 
 	// demo mode is purely cosmetic: the frontend renders fixed sample data, so we
 	// skip everything that would touch the network or mutate the store (sync, idle,
@@ -532,37 +514,18 @@ func (a *App) startup(ctx context.Context) {
 	a.ResumePendingDownload()
 }
 
-// createWindow creates the main window from windowOptions. Before the event
-// loop runs, wails queues it and opens it as soon as the loop starts.
-func (a *App) createWindow() {
-	if a.wapp == nil {
-		return
-	}
-	a.win = a.wapp.Window.NewWithOptions(a.windowOptions)
-	a.win.RegisterHook(events.Common.WindowClosing, a.onWindowClosing)
-	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		a.domReady()
-	})
-	a.win.OnWindowEvent(events.Common.WindowFilesDropped, a.onFilesDropped)
-}
-
-// domReady runs once the frontend's runtime is loaded in the window. Native
-// window calls (like the theme setter) need the window up first, so the
-// initial theme is applied here rather than in startup.
-func (a *App) domReady() {
-	<-a.storeReady
-	a.keepOnScreen()
-	a.applyNativeTheme(a.stringSetting(storage.SettingTheme, defaultTheme))
-}
-
 // shutdown runs when the app is quitting, before the window is torn down. It
 // saves the window frame and closes the store so the sqlite wal is
 // checkpointed cleanly.
 func (a *App) shutdown() {
 	// before the store closes, and before anything else can fail on the way out.
-	a.saveGeometry()
+	if !a.webMode {
+		a.saveGeometry()
+	}
 	a.lockMailVaults()
-	a.stopTray()
+	if !a.webMode {
+		a.stopTray()
+	}
 	a.stopCLI()
 	a.stopMCP()
 	a.stopChat()

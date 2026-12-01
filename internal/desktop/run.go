@@ -4,6 +4,8 @@
 // embeds the built frontend and calls Run; everything else lives here so the
 // project root stays clean. No mail, crypto, sync or storage logic lives in this
 // package; it all delegates to internal/*.
+//go:build !js || !wasm
+
 package desktop
 
 import (

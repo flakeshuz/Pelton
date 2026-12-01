@@ -76,6 +76,31 @@
 
 Pelton is a modern, Free and Open-Source Software (FOSS) email client written in Go and built using the Wails framework. It is designed from the ground up to respect your data. We believe your inbox belongs to you, which is why Pelton operates with absolute zero telemetry and full privacy. 
 
+## Local browser mode
+
+Pelton can serve its Svelte client to a browser while keeping mail access,
+SQLite, and credentials in a native Go process on the same machine. Run
+`make web` to build and start it, or use `make build-web` and launch
+`./build/bin/pelton-web web`. The process prints `http://127.0.0.1:8080/` and
+listens only on IPv4 loopback; do not expose this service to a network.
+In GitHub Codespaces, it also accepts that workspace's exact HTTPS forwarded
+origin for port 8080.
+
+This is not a full-app WebAssembly build: the browser uses the local Go bridge
+for native capabilities. The iCalendar import inspector is compiled to
+WebAssembly and runs locally in a worker. Browser mode cannot open native file
+dialogs or launch files in desktop applications; those operations return an
+error instead of silently appearing to cancel.
+
+To package the browser app as a single Python launcher for Windows x64, run
+`make build-python-win`. This produces `build/bin/pelton.py`, which embeds the
+Windows Go backend, frontend and WASM assets. It requires Python 3 and npm on
+`PATH`; run it with Python to decompress the embedded app and start it through
+`npm start` on `127.0.0.1:8086`. It opens the browser and stays open until
+stopped with Ctrl+C. The backend is extracted into a temporary subfolder of
+`%LOCALAPPDATA%\Pelton\runtime` while running. Set `PELTON_LAUNCH_DIR` to use
+a different writable directory if Windows blocks execution from that location.
+
 ## <img src="https://api.iconify.design/tabler/sparkles.svg?color=white" width="26" style="vertical-align: -4px;"> Features
 
 * <img src="https://api.iconify.design/tabler/shield-lock.svg?color=white" width="18" style="vertical-align: -4px;"> **Full Privacy:** Your data stays on your machine. Zero tracking, zero telemetry, and complete control over your inbox.

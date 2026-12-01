@@ -4,6 +4,8 @@
 // so small spelling slips still find mail, and results come back scored by
 // relevance. The index lives on disk next to the database and is kept current by
 // the desktop layer (incremental indexing on sync, with a startup backfill).
+//go:build !js || !wasm
+
 package search
 
 import (

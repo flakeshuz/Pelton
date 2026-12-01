@@ -248,6 +248,34 @@ func TestFieldChipIsExact(t *testing.T) {
 	}
 }
 
+func TestFieldChipsNarrowTextSearch(t *testing.T) {
+	idx := testIndex(t,
+		Doc{ID: 1, Subject: "invoice", From: "Jane jane@example.test", To: "team@example.test", Cc: "copy@example.test"},
+		Doc{ID: 2, Subject: "invoice", From: "Other other@example.test", To: "team@example.test"},
+	)
+	if got := ids(t, idx, Query{Text: "invoice", From: "jane@example.test"}); len(got) != 1 || got[0] != 1 {
+		t.Errorf("text and from chip returned %v, want [1]", got)
+	}
+	if got := ids(t, idx, Query{Text: "invoice", To: "copy@example.test"}); len(got) != 1 || got[0] != 1 {
+		t.Errorf("text and cc recipient chip returned %v, want [1]", got)
+	}
+}
+
+func TestDateRangeIncludesBothBounds(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 0, 2)
+	idx := testIndex(t,
+		Doc{ID: 1, Subject: "report", Date: start.AddDate(0, 0, -1)},
+		Doc{ID: 2, Subject: "report", Date: start},
+		Doc{ID: 3, Subject: "report", Date: end.Add(-time.Nanosecond)},
+		Doc{ID: 4, Subject: "report", Date: end},
+	)
+	got := ids(t, idx, Query{Text: "report", After: start, Before: end})
+	if len(got) != 2 || !contains(got, 2) || !contains(got, 3) {
+		t.Errorf("date range returned %v, want [2, 3] in any relevance order", got)
+	}
+}
+
 // phraseCorpus is the shape of the bug in #435: several messages share one word
 // with the query and exactly one carries all of them.
 var phraseCorpus = []Doc{

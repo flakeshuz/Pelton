@@ -1,6 +1,14 @@
+//go:build !js || !wasm
+
 package desktop
 
-import "github.com/wailsapp/wails/v3/pkg/application"
+import (
+	"errors"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+var errBrowserFileDialogUnavailable = errors.New("pelton: native file dialogs are unavailable in browser mode")
 
 // fileFilter is one entry of a file dialog's type list: a label and a
 // semicolon separated list of patterns, e.g. "*.pem;*.crt".
@@ -24,12 +32,15 @@ type saveDialogOptions struct {
 	Filters         []fileFilter
 }
 
-// The dialog helpers below return an empty path (or no paths) and no error
-// when the user cancels, and the same before the app is running, so callers
-// treat "" as "nothing chosen".
+// The dialog helpers return an empty path (or no paths) when the user cancels
+// or before the app is running. Browser mode fails explicitly because a local
+// filesystem path cannot be selected from a browser.
 
 // openFileDialog asks for one existing file.
 func (a *App) openFileDialog(o openDialogOptions) (string, error) {
+	if a.webMode {
+		return "", errBrowserFileDialogUnavailable
+	}
 	if a.wapp == nil {
 		return "", nil
 	}
@@ -38,6 +49,9 @@ func (a *App) openFileDialog(o openDialogOptions) (string, error) {
 
 // openMultipleFilesDialog asks for any number of existing files.
 func (a *App) openMultipleFilesDialog(o openDialogOptions) ([]string, error) {
+	if a.webMode {
+		return nil, errBrowserFileDialogUnavailable
+	}
 	if a.wapp == nil {
 		return nil, nil
 	}
@@ -46,6 +60,9 @@ func (a *App) openMultipleFilesDialog(o openDialogOptions) ([]string, error) {
 
 // openDirectoryDialog asks for a folder.
 func (a *App) openDirectoryDialog(o openDialogOptions) (string, error) {
+	if a.webMode {
+		return "", errBrowserFileDialogUnavailable
+	}
 	if a.wapp == nil {
 		return "", nil
 	}
@@ -54,6 +71,9 @@ func (a *App) openDirectoryDialog(o openDialogOptions) (string, error) {
 
 // saveFileDialog asks where to write a file.
 func (a *App) saveFileDialog(o saveDialogOptions) (string, error) {
+	if a.webMode {
+		return "", errBrowserFileDialogUnavailable
+	}
 	if a.wapp == nil {
 		return "", nil
 	}
